@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuzzy Greenhouse Controller — Live Replay</title>
+<style>
+  :root{
+    --dark:#0B2F24; --green:#2D6A4F; --mid:#529B7A; --light:#B7E4CD;
+    --pale:#EDF6F1; --accent:#E76F51; --amber:#F4A261; --blue:#3E6DA8;
+    --ink:#1B2B25; --grey:#6B7B73;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:#F2F7F4;color:var(--ink);min-height:100vh;display:flex;flex-direction:column;justify-content:center;
+       font-family:Arial,"Helvetica Neue",Helvetica,sans-serif}
+  .wrap{max-width:1760px;margin:0 auto;padding:10px 26px 20px;width:100%}
+  header{display:flex;align-items:baseline;gap:14px;margin-bottom:12px}
+  header h1{margin:0;font-size:20px;color:var(--dark)}
+  header .sub{font-size:12px;color:var(--grey)}
+  .grid{display:grid;grid-template-columns:1fr 280px;gap:16px}
+  .card{background:#fff;border:1px solid var(--light);border-radius:10px;padding:14px}
+  canvas{width:100%;height:auto;display:block}
+  .controls{display:flex;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap}
+  button{border:1px solid var(--green);background:var(--green);color:#fff;
+         border-radius:6px;padding:7px 16px;font-size:13px;cursor:pointer}
+  button.ghost{background:#fff;color:var(--green)}
+  button:disabled{opacity:.45;cursor:default}
+  input[type=range]{flex:1;min-width:180px;accent-color:var(--green)}
+  .clock{font-variant-numeric:tabular-nums;font-size:13px;color:var(--dark);
+         font-weight:bold;min-width:74px}
+  .panel h3{margin:0 0 8px;font-size:12px;letter-spacing:.12em;color:var(--grey);
+            text-transform:uppercase}
+  .row{display:flex;justify-content:space-between;font-size:13px;padding:5px 0;
+       border-bottom:1px dashed #E3EDE7}
+  .row:last-child{border-bottom:none}
+  .row b{font-variant-numeric:tabular-nums}
+  .bar{height:8px;background:#E8F1EC;border-radius:4px;overflow:hidden;margin-top:4px}
+  .bar i{display:block;height:100%;width:0;transition:width .08s linear}
+  .heat i{background:var(--accent)} .vent i{background:var(--blue)}
+  .legend{display:flex;gap:16px;font-size:12px;color:var(--grey);margin-bottom:8px}
+  .legend span{display:flex;align-items:center;gap:5px}
+  .dot{width:10px;height:10px;border-radius:50%}
+  .chips{display:flex;gap:8px;margin-top:10px}
+  .chip{padding:4px 10px;border-radius:20px;font-size:11px;border:1px solid var(--light);
+        background:#fff;color:var(--grey)}
+  .chip.on{background:var(--pale);color:var(--green);border-color:var(--mid);font-weight:bold}
+  .note{font-size:11px;color:var(--grey);margin-top:10px;line-height:1.5}
+  @media(max-width:980px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Fuzzy Logic Adaptive Climate Control — Live Replay</h1>
+    <span class="sub">72-hour digital-twin benchmark · press Play</span>
+  </header>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <div class="legend">
+          <span><i class="dot" style="background:#E76F51"></i>ON/OFF</span>
+          <span><i class="dot" style="background:#3E6DA8"></i>PID</span>
+          <span><i class="dot" style="background:#2D6A4F"></i>Fuzzy</span>
+          <span><i class="dot" style="background:#0B2F24"></i>Set-point</span>
+          <span><i class="dot" style="background:#A9B8B0"></i>Outdoor</span>
+        </div>
+        <canvas id="cv" width="1180" height="680"></canvas>
+        <div class="controls">
+          <button id="play">▶ Play</button>
+          <button id="reset" class="ghost">Reset</button>
+          <span class="clock" id="clock">0:00</span>
+          <input type="range" id="seek" min="0" max="100" value="0">
+          <span style="font-size:12px;color:var(--grey)">speed</span>
+          <select id="speed" style="padding:5px;border-radius:6px;border:1px solid var(--light)">
+            <option value="1">1× (72 h in 90 s)</option>
+            <option value="2" selected>2× (72 h in 45 s)</option>
+            <option value="4">4× (72 h in 22 s)</option>
+          </select>
+        </div>
+      </div>
+      <div class="note" id="note">
+        Drag the slider to scrub. The traces are the same data used in the report.
+      </div>
+    </div>
+
+    <div class="card panel">
+      <h3>Live state</h3>
+      <div class="row"><span>Elapsed</span><b id="v_t">0.0 h</b></div>
+      <div class="row"><span>Set-point</span><b id="v_sp">–</b></div>
+      <div class="row"><span>Indoor (Fuzzy)</span><b id="v_T">–</b></div>
+      <div class="row"><span>Outdoor</span><b id="v_out">–</b></div>
+
+      <h3 style="margin-top:14px">Actuators</h3>
+      <div class="row" style="display:block">
+        <span>Heater</span><b id="v_heat" style="float:right">0%</b>
+        <div class="bar heat"><i id="bar_heat"></i></div>
+      </div>
+      <div class="row" style="display:block">
+        <span>Ventilation</span><b id="v_vent" style="float:right">0%</b>
+        <div class="bar vent"><i id="bar_vent"></i></div>
+      </div>
+
+      <h3 style="margin-top:14px">72 h totals</h3>
+      <div class="row"><span>Energy (Fuzzy)</span><b id="v_kwh">–</b></div>
+      <div class="row"><span>vs ON/OFF</span><b id="v_save" style="color:#2D6A4F">–</b></div>
+      <div class="row"><span>RMSE (Fuzzy)</span><b id="v_rmse">–</b></div>
+      <div class="chips">
+        <span class="chip" id="chip_off">ON/OFF</span>
+        <span class="chip" id="chip_pid">PID</span>
+        <span class="chip on" id="chip_fz">Fuzzy</span>
+      </div>
+      <div class="note">
+        Chips highlight the controller whose actuators are shown. Click the chart
+        area to cycle.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const DATA = {"t":[0.0,0.5,1.0,1.5,2.0,2.5,3.0,3.5,4.0,4.5,5.0,5.5,6.0,6.5,7.0,7.5,8.0,8.5,9.0,9.5,10.0,10.5,11.0,11.5,12.0,12.5,13.0,13.5,14.0,14.5,15.0,15.5,16.0,16.5,17.0,17.5,18.0,18.5,19.0,19.5,20.0,20.5,21.0,21.5,22.0,22.5,23.0,23.5,24.0,24.5,25.0,25.5,26.0,26.5,27.0,27.5,28.0,28.5,29.0,29.5,30.0,30.5,31.0,31.5,32.0,32.5,33.0,33.5,34.0,34.5,35.0,35.5,36.0,36.5,37.0,37.5,38.0,38.5,39.0,39.5,40.0,40.5,41.0,41.5,42.0,42.5,43.0,43.5,44.0,44.5,45.0,45.5,46.0,46.5,47.0,47.5,48.0,48.5,49.0,49.5,50.0,50.5,51.0,51.5,52.0,52.5,53.0,53.5,54.0,54.5,55.0,55.5,56.0,56.5,57.0,57.5,58.0,58.5,59.0,59.5,60.0,60.5,61.0,61.5,62.0,62.5,63.0,63.5,64.0,64.5,65.0,65.5,66.0,66.5,67.0,67.5,68.0,68.5,69.0,69.5,70.0,70.5,71.0,71.5],"sp":[21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,21.5,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,24.0,21.5,21.5,21.5,21.5,21.5,21.5],"out":[7.64,6.86,6.21,5.69,5.31,5.08,5.0,5.08,5.31,5.69,6.21,6.86,7.64,8.52,9.5,10.56,11.67,12.83,14.0,15.17,16.33,17.44,18.5,19.48,20.36,21.14,21.79,22.31,22.69,22.92,23.0,22.92,22.69,22.31,21.79,21.14,20.36,19.48,18.5,17.44,16.33,15.17,14.0,12.83,11.67,10.56,9.5,8.52,7.64,6.86,6.21,5.69,5.31,5.08,5.0,5.08,5.31,5.69,6.21,6.86,7.64,8.52,9.5,10.56,11.67,12.83,14.0,15.17,16.33,17.44,18.5,19.48,20.36,21.14,21.79,22.31,22.69,22.92,23.0,22.92,22.69,21.2,19.62,18.02,16.45,14.97,13.63,12.44,11.45,10.67,10.09,9.71,9.5,9.44,9.5,8.52,7.64,6.86,6.21,5.69,5.31,5.08,5.0,5.08,5.31,5.69,6.21,6.86,7.64,8.52,9.5,10.56,11.67,12.83,14.0,15.17,16.33,17.44,18.5,19.48,20.36,21.14,21.79,22.31,22.69,22.92,23.0,22.92,22.69,22.31,21.79,21.14,20.36,19.48,18.5,17.44,16.33,15.17,14.0,12.83,11.67,10.56,9.5,8.52],"series":{"On-Off":{"T":[19.974,21.86,21.264,21.014,21.775,21.558,21.268,21.284,20.464,21.483,21.487,20.837,21.586,21.658,21.73,24.297,23.505,24.632,24.582,24.5,24.02,25.106,23.7,24.561,23.912,24.764,25.215,25.044,25.166,24.389,24.533,24.277,24.049,24.886,23.88,24.786,24.563,24.595,24.501,24.003,24.231,23.294,24.17,21.698,20.763,21.479,21.467,21.955,21.315,21.257,20.648,21.862,21.629,21.41,21.104,21.991,21.671,20.943,21.764,20.797,20.554,21.079,22.046,22.997,24.502,23.955,24.105,24.079,24.079,23.841,24.365,24.787,25.068,23.917,24.949,23.976,24.956,25.242,24.975,23.73,24.097,24.66,23.963,24.411,24.063,23.658,24.042,23.884,24.22,23.234,22.502,21.148,20.732,21.62,21.819,21.669,20.637,21.379,21.736,20.732,21.924,21.776,21.189,21.282,20.59,20.518,21.652,21.725,21.427,21.748,21.564,24.386,23.886,23.497,23.977,24.637,23.723,24.766,24.595,24.677,24.28,23.967,23.852,23.924,24.017,24.014,24.814,24.804,24.254,24.585,23.535,24.506,24.416,23.882,24.591,24.099,24.5,23.897,24.554,21.979,21.326,21.0,21.875,21.523],"heat":[0.333,0.663,0.983,0.916,0.296,0.997,0.059,0.125,0.359,0.993,0.993,0.873,0.989,0.289,0.944,0.13,0.872,0.289,0.581,0.87,0.804,0.172,0.014,0.536,0.557,0.031,0.031,0.313,0.028,0.002,0.008,0.012,0.009,0.07,0.01,0.053,0.051,0.172,0.186,0.914,0.055,0.709,0.407,0.057,0.567,0.08,0.916,0.441,0.086,0.721,0.359,0.998,0.997,0.059,0.983,0.666,0.196,0.944,0.997,0.038,0.039,0.359,0.625,0.349,0.128,0.872,0.871,0.87,0.87,0.34,0.015,0.579,0.076,0.705,0.076,0.007,0.071,0.051,0.386,0.334,0.022,0.608,0.708,0.186,0.872,0.871,0.172,0.915,0.193,0.038,0.026,0.573,0.572,0.975,0.993,0.13,0.039,0.087,0.995,0.916,0.999,0.999,0.721,0.814,0.81,0.038,0.132,0.995,0.963,0.975,0.371,0.128,0.914,0.349,0.036,0.427,0.032,0.076,0.58,0.314,0.006,0.001,0.001,0.002,0.556,0.003,0.031,0.357,0.704,0.093,0.003,0.062,0.914,0.806,0.186,0.942,0.975,0.038,0.642,0.086,0.943,0.572,0.433,0.058],"vent":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.986,0.0,0.0,0.969,0.969,0.0,0.973,0.998,0.992,0.988,0.991,0.0,0.99,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.962,0.961,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.985,0.0,0.0,0.0,0.0,0.993,0.0,0.0,0.0,0.0,0.978,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.962,0.974,0.0,0.0,0.0,0.0,0.0,0.961,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.962,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.964,0.0,0.968,0.0,0.0,0.0,0.994,0.999,0.999,0.998,0.0,0.997,0.969,0.0,0.0,0.0,0.997,0.0,0.0,0.0,0.0,0.0,0.0,0.962,0.0,0.0,0.0,0.0,0.0,0.0]},"PID":{"T":[19.974,21.203,21.195,21.177,21.142,21.081,21.103,21.078,21.167,21.21,21.171,21.231,21.285,21.386,21.573,23.936,23.787,24.151,23.957,24.101,23.826,24.221,23.9,23.86,24.134,24.247,24.151,24.316,24.348,24.281,24.142,23.899,23.863,24.051,24.426,24.206,24.01,23.789,24.107,23.96,24.063,23.821,23.912,21.48,21.406,21.384,21.475,21.386,21.262,21.189,21.24,21.169,21.117,21.087,21.124,21.133,21.105,21.137,21.177,21.245,21.232,21.41,21.499,24.081,23.898,23.998,24.072,24.197,23.752,24.375,24.089,23.913,23.879,23.774,23.837,23.994,24.004,23.969,24.016,24.054,24.062,24.23,24.166,24.049,23.915,23.981,23.759,23.895,23.822,23.887,23.73,21.441,21.377,21.421,21.34,21.383,21.246,21.232,21.182,21.116,21.118,21.105,21.118,21.133,21.205,21.188,21.19,21.257,21.253,21.365,21.44,23.968,24.014,24.102,23.886,23.977,23.659,23.568,24.026,24.201,24.118,24.137,24.146,24.098,23.995,23.989,24.011,24.059,24.104,23.878,23.911,23.817,24.19,24.041,24.076,23.919,24.041,24.002,23.924,21.48,21.457,21.364,21.456,21.212],"heat":[0.333,0.506,0.519,0.544,0.579,0.548,0.562,0.566,0.538,0.567,0.587,0.5,0.523,0.42,0.639,0.394,0.29,0.315,0.502,0.028,0.277,0.034,0.003,0.001,0.121,0.006,0.0,0.0,0.0,0.0,0.0,0.0,0.002,0.01,0.067,0.149,0.235,0.109,0.21,0.061,0.295,0.095,0.153,0.358,0.3,0.453,0.451,0.458,0.465,0.504,0.523,0.589,0.531,0.601,0.597,0.617,0.541,0.565,0.562,0.53,0.489,0.387,0.595,0.273,0.256,0.131,0.082,0.042,0.007,0.16,0.005,0.001,0.0,0.001,0.032,0.018,0.0,0.0,0.0,0.0,0.013,0.316,0.194,0.358,0.41,0.186,0.246,0.368,0.373,0.455,0.315,0.422,0.46,0.401,0.451,0.376,0.521,0.542,0.57,0.531,0.574,0.598,0.58,0.574,0.577,0.546,0.484,0.545,0.47,0.419,0.623,0.402,0.236,0.294,0.018,0.109,0.033,0.03,0.286,0.015,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.001,0.0,0.005,0.007,0.055,0.074,0.073,0.304,0.441,0.325,0.332,0.22,0.312,0.394,0.404,0.441],"vent":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.368,0.0,0.085,0.339,0.209,0.0,0.2,0.448,0.468,0.537,0.525,0.428,0.231,0.404,0.459,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.248,0.239,0.0,0.374,0.346,0.207,0.366,0.12,0.12,0.11,0.178,0.395,0.391,0.329,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.078,0.0,0.189,0.122,0.0,0.319,0.236,0.4,0.466,0.442,0.368,0.319,0.39,0.372,0.369,0.325,0.437,0.305,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]},"Fuzzy":{"T":[19.927,21.431,21.716,21.358,21.538,21.419,21.577,21.471,21.64,21.56,21.487,21.647,21.329,21.738,21.584,24.038,24.087,23.957,24.137,24.099,23.887,24.089,24.018,23.948,23.977,23.995,24.022,24.117,24.075,24.044,24.12,23.922,23.819,23.942,24.022,23.868,23.96,24.009,24.072,23.855,24.104,24.06,24.062,20.668,21.931,21.328,21.533,21.596,21.495,21.428,21.707,21.473,21.479,21.479,21.638,21.485,21.456,21.467,21.409,21.634,21.42,21.624,21.32,24.169,24.017,23.953,24.092,24.04,24.025,23.931,24.117,23.972,23.941,24.11,23.906,23.924,24.057,23.951,23.967,24.048,23.925,23.84,24.009,23.823,23.91,24.011,23.972,23.905,23.949,24.109,23.847,20.992,21.677,21.509,21.22,21.858,21.345,21.551,21.465,21.416,21.509,21.384,21.526,21.566,21.644,21.472,21.498,21.529,21.444,21.471,21.533,23.845,24.408,23.828,24.133,23.913,24.111,24.045,24.161,23.93,24.122,24.032,24.008,24.005,23.9,23.918,23.93,24.03,23.966,23.905,24.069,24.074,23.83,24.051,23.942,23.986,23.753,24.121,23.82,20.775,21.737,21.469,21.558,21.401],"heat":[0.141,0.852,0.356,0.574,0.501,0.592,0.637,0.51,0.598,0.605,0.533,0.504,0.605,0.441,0.553,0.786,0.115,0.402,0.005,0.039,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.009,0.028,0.024,0.129,0.137,0.224,0.141,0.401,0.238,0.246,0.351,0.444,0.194,0.595,0.359,0.552,0.442,0.577,0.553,0.573,0.603,0.577,0.6,0.58,0.483,0.605,0.52,0.444,0.442,0.39,0.635,0.013,0.382,0.125,0.093,0.029,0.0,0.0,0.0,0.0,0.002,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.051,0.029,0.179,0.231,0.391,0.285,0.413,0.448,0.443,0.329,0.206,0.628,0.333,0.456,0.487,0.417,0.57,0.444,0.584,0.569,0.58,0.655,0.591,0.571,0.576,0.54,0.599,0.356,0.469,0.552,0.661,0.225,0.137,0.153,0.14,0.064,0.002,0.024,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.006,0.049,0.156,0.123,0.238,0.113,0.358,0.332,0.259,0.249,0.546,0.196,0.495,0.342],"vent":[0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.029,0.001,0.089,0.147,0.116,0.128,0.171,0.291,0.397,0.513,0.635,0.486,0.368,0.41,0.218,0.024,0.016,0.004,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.045,0.0,0.0,0.0,0.006,0.071,0.086,0.233,0.095,0.072,0.148,0.115,0.167,0.367,0.246,0.266,0.212,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.087,0.005,0.265,0.308,0.465,0.44,0.413,0.353,0.368,0.351,0.3,0.273,0.237,0.033,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0,0.0]}}};
+const META = {"energy":{"On-Off":374.7,"PID":201.1,"Fuzzy":190.8},"rmse":{"On-Off":0.608,"PID":0.421,"Fuzzy":0.413},"travel":{"On-Off":641.0,"PID":158.0,"Fuzzy":114.0}};
+
+const cv = document.getElementById('cv');
+const ctx = cv.getContext('2d');
+const W = cv.width, H = cv.height;
+const PAD = {l:52, r:16, t:16, b:34};
+
+const T_MIN = 5, T_MAX = 30;
+const N = DATA.t.length;
+const TOTAL = 72;
+
+const sx = t => PAD.l + (t/TOTAL) * (W - PAD.l - PAD.r);
+const sy = v => PAD.t + (T_MAX - v)/(T_MAX - T_MIN) * (H - PAD.t - PAD.b);
+
+const COLORS = {'On-Off':'#E76F51','PID':'#3E6DA8','Fuzzy':'#2D6A4F'};
+
+let idx = 0;
+let pos = 0;
+let rafId = null;
+let playing = false;
+let speed = 2;
+let last = 0;
+let active = 'Fuzzy';
+
+function drawGrid(){
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle = '#E1EBE5'; ctx.fillStyle = '#6B7B73';
+  ctx.font = '11px Arial'; ctx.lineWidth = 1;
+  for(let v=T_MIN; v<=T_MAX; v+=5){
+    const y = sy(v);
+    ctx.beginPath(); ctx.moveTo(PAD.l,y); ctx.lineTo(W-PAD.r,y); ctx.stroke();
+    ctx.fillText(v, 14, y+4);
+  }
+  for(let h=0; h<=72; h+=12){
+    const x = sx(h);
+    ctx.strokeStyle = '#EEF5F1';
+    ctx.beginPath(); ctx.moveTo(x,PAD.t); ctx.lineTo(x,H-PAD.b); ctx.stroke();
+    ctx.strokeStyle = '#E1EBE5';
+    ctx.fillText(h, x-6, H-PAD.b+18);
+  }
+  ctx.fillStyle = '#6B7B73';
+  ctx.fillText('Temperature (°C)', 8, 12);
+  ctx.fillText('Elapsed time (h)', W/2-40, H-4);
+}
+
+function poly(arr, color, w, dash){
+  ctx.beginPath();
+  ctx.setLineDash(dash||[]);
+  ctx.strokeStyle = color; ctx.lineWidth = w;
+  for(let i=0; i<=idx; i++){
+    const x = sx(DATA.t[i]), y = sy(arr[i]);
+    i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+}
+
+function draw(progress){
+  drawGrid();
+  poly(DATA.out, '#A9B8B0', 1.2, [2,4]);
+  poly(DATA.sp, '#0B2F24', 1.4, [8,5]);
+  poly(DATA.series['On-Off'].T, COLORS['On-Off'], 1.8);
+  poly(DATA.series['PID'].T, COLORS['PID'], 1.8);
+  poly(DATA.series['Fuzzy'].T, COLORS['Fuzzy'], 2.4);
+
+  const x = sx(DATA.t[idx]), y = sy(DATA.series['Fuzzy'].T[idx]);
+  ctx.beginPath(); ctx.arc(x,y,4.5,0,Math.PI*2);
+  ctx.fillStyle = COLORS['Fuzzy']; ctx.fill();
+  ctx.strokeStyle='#fff'; ctx.lineWidth=2; ctx.stroke();
+}
+
+function fmt(h){
+  const hh = Math.floor(h), mm = Math.round((h-hh)*60);
+  return hh + ':' + String(mm).padStart(2,'0');
+}
+
+function updatePanel(){
+  const t = DATA.t[idx];
+  const fz = DATA.series['Fuzzy'];
+  const act = DATA.series[active];
+  document.getElementById('clock').textContent = fmt(t);
+  document.getElementById('v_t').textContent = t.toFixed(1) + ' h';
+  document.getElementById('v_sp').textContent = DATA.sp[idx].toFixed(1) + ' °C';
+  document.getElementById('v_T').textContent = fz.T[idx].toFixed(2) + ' °C';
+  document.getElementById('v_out').textContent = DATA.out[idx].toFixed(1) + ' °C';
+  const h = act.heat[idx], v = act.vent[idx];
+  document.getElementById('v_heat').textContent = Math.round(h*100) + '%';
+  document.getElementById('v_vent').textContent = Math.round(v*100) + '%';
+  document.getElementById('bar_heat').style.width = (h*100) + '%';
+  document.getElementById('bar_vent').style.width = (v*100) + '%';
+  document.getElementById('seek').value = (idx/(N-1))*100;
+}
+
+document.getElementById('v_kwh').textContent = META.energy['Fuzzy'] + ' kWh';
+document.getElementById('v_rmse').textContent = META.rmse['Fuzzy'] + ' K';
+const save = (META.energy['On-Off'] - META.energy['Fuzzy'])/META.energy['On-Off']*100;
+document.getElementById('v_save').textContent = '−' + save.toFixed(0) + '%';
+
+function setChips(){
+  ['off','pid','fz'].forEach(k=>document.getElementById('chip_'+k).classList.remove('on'));
+  const map = {'On-Off':'off','PID':'pid','Fuzzy':'fz'};
+  document.getElementById('chip_'+map[active]).classList.add('on');
+}
+setChips();
+
+function advance(ts){
+  if(!playing){ rafId = null; return; }
+  if(!last) last = ts;
+  const dt = Math.min(0.1, (ts - last)/1000); last = ts;
+  const stepH = 72/90 * speed * dt;          // hours advanced this frame
+  const dtData = TOTAL/(N-1);                 // hours between samples
+  pos = Math.min(N-1, pos + stepH/dtData);
+  idx = Math.min(N-1, Math.floor(pos));
+  draw(); updatePanel();
+  if(idx >= N-1){
+    playing = false;
+    document.getElementById('play').textContent = '▶ Play';
+    return;
+  }
+  rafId = requestAnimationFrame(advance);
+}
+
+document.getElementById('play').onclick = () => {
+  if(playing){
+    playing = false;
+    if(rafId){ cancelAnimationFrame(rafId); rafId = null; }
+    document.getElementById('play').textContent = '▶ Play';
+    return;
+  }
+  if(idx >= N-1){ idx = 0; pos = 0; }
+  playing = true; last = 0;
+  document.getElementById('play').textContent = '❚❚ Pause';
+  if(rafId){ cancelAnimationFrame(rafId); rafId = null; }
+  rafId = requestAnimationFrame(advance);
+};
+
+document.getElementById('reset').onclick = () => {
+  playing = false;
+  if(rafId){ cancelAnimationFrame(rafId); rafId = null; }
+  idx = 0; pos = 0; last = 0;
+  document.getElementById('play').textContent = '▶ Play';
+  draw(); updatePanel();
+};
+
+document.getElementById('seek').oninput = e => {
+  idx = Math.round(e.target.value/100 * (N-1));
+  pos = idx;
+  draw(); updatePanel();
+};
+
+document.getElementById('speed').onchange = e => { speed = Number(e.target.value); };
+
+cv.addEventListener('click', () => {
+  const order = ['On-Off','PID','Fuzzy'];
+  active = order[(order.indexOf(active)+1) % 3];
+  setChips(); updatePanel();
+  document.getElementById('note').textContent =
+    'Actuator panel now shows: ' + active;
+});
+
+draw(); updatePanel();
+</script>
+
+<style>
+  #cap{position:fixed;left:0;right:0;bottom:70px;padding:18px 40px;
+       background:linear-gradient(to top,rgba(11,47,36,.96),rgba(11,47,36,.82));
+       color:#fff;font-size:22px;line-height:1.35;text-align:center;
+       font-family:Arial,sans-serif;opacity:0;transition:opacity .45s;z-index:99999}
+  #cap.on{opacity:1}
+  .controls,.note{display:none !important}
+  body{overflow:hidden;margin:0}
+</style>
+<div id="cap"></div>
+<script>
+(function(){
+  const CAPS=[
+    [0,18000,"72-hour digital-twin benchmark \u00b7 replayed from the published data"],
+    [18000,42000,"Three controllers \u00b7 identical weather, noise and cold front"],
+    [42000,62000,"ON/OFF: full-scale switching \u2014 the wear the report quantifies"],
+    [62000,78000,"Fuzzy: the same actuators, modulated"],
+    [78000,108000,"Hour 40 \u00b7 a 5 K cold front"],
+    [108000,142000,"72 h: 191 vs 375 kWh (\u221249%) \u00b7 travel \u221282% \u00b7 RMSE 0.41 K"],
+    [142000,175000,"25 rules \u00b7 no plant model \u00b7 80 USD of hardware"]
+  ];
+  const cap=document.getElementById('cap');
+  const play=document.getElementById('play');
+  const cv=document.getElementById('cv');
+  function at(ms,fn){setTimeout(fn,ms);}
+  at(3000,function(){cap.textContent=CAPS[0][2];cap.classList.add('on');});
+  at(18000,function(){play.click();});
+  at(42000,function(){cv.click();});
+  at(62000,function(){cv.click();});
+  CAPS.forEach(function(c){if(c[0]===0)return;at(c[0],function(){cap.textContent=c[2];cap.classList.add('on');});});
+  at(174000,function(){cap.classList.remove('on');});
+})();
+</script>
+
+</body>
+</html>
